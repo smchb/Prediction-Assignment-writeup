@@ -1,0 +1,149 @@
+---
+title: "Prediction_assignment"
+author: "Sara Maria Caicedo Hidalgo"
+date: "2025-11-27"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+```{r}
+knitr::opts_chunk$set(echo = TRUE, cache = TRUE, message = FALSE, warning = FALSE)
+```
+
+# Introduction
+### Human activity recognition using weareble sensors is a common application of supervised machine learning. This project, we use measurements from accelerometers placed on the belt, forearm, arm, and dumbell of six participants, who performed barbell lifts either correctly or in four common incorrect ways. The response variable "classe" encodes the manner in which the exercise was performed (A-E). 
+
+### The objective is to build a predictive model that accurately classifies the type of movement from the sensor data, estimate its out-of-sample error using data
+
+## The goal is to build a model that predicts CLASSE from sensor measurements an to apply it to 20 test clases
+## Libraries needed
+```{r}
+library(caret)
+library(randomForest)
+library(rpart)
+library(rpart.plot)
+library(e1071)
+set.seed(12345)
+
+```
+
+## Data loading
+```{r}
+urlTrain <- "https://d396qusza40orc.cloudfront.net/predmachlearn/pml-training.csv"
+urlTest  <- "https://d396qusza40orc.cloudfront.net/predmachlearn/pml-testing.csv"
+
+trainRaw <- read.csv(urlTrain, na.strings = c("NA", "", "#DIV/0!"))
+testRaw  <- read.csv(urlTest,  na.strings = c("NA", "", "#DIV/0!"))
+```
+
+
+## Data cleaning and feature selection
+### 1. Remove columns with >95%
+```{r }
+naFracTrain <- sapply(trainRaw, function(x) mean(is.na(x)))
+keepCols    <- naFracTrain <= 0.95
+trainClean  <- trainRaw[, keepCols]
+
+testClean   <- testRaw[, names(testRaw) %in% names(trainClean)]
+
+testClean   <- testClean[, setdiff(names(trainClean), "classe")]
+
+trainClean <- trainClean[, -(1:5)]
+testClean  <- testClean[,  -(1:5)]
+```
+
+
+## Training Validation split
+```{r}
+set.seed(12345)
+inTrain <- createDataPartition(y = trainClean$classe, p = 0.7, list = FALSE)
+training <- trainClean[inTrain, ]
+testing  <- trainClean[-inTrain, ]
+
+dim(training)
+dim(testing)
+
+prop.table(table(training$classe))
+prop.table(table(testing$classe))
+```
+```{r}
+set.seed(12345)
+fitTree <- rpart(classe ~ ., data = training, method = "class")
+
+predTree <- predict(fitTree, testing, type = "class")
+
+training$classe <- factor(training$classe)
+testing$classe  <- factor(testing$classe)
+
+predTree <- factor(predTree, levels = levels(testing$classe))
+
+confMatTree <- confusionMatrix(predTree, testing$classe)
+confMatTree$overall["Accuracy"]
+```
+
+
+## Model Training (Random Forest with Cross-Validation)
+```{r}
+ctrl <- trainControl(method = "cv", number = 3)
+
+set.seed(12345)
+fitRF <- train(classe ~ .,
+               data = training,
+               method = "rf",
+               trControl = ctrl,
+               ntree = 500)
+
+fitRF
+```
+```{r}
+plot(varImp(fitRF), top = 20)
+```
+
+
+## Validation set performance and estimated out-of-sample error
+```{r}
+predRF <- predict(fitRF, testing)
+confMatRF <- confusionMatrix(predRF, testing$classe)
+confMatRF$overall["Accuracy"]
+
+
+oosError <- 1 - confMatRF$overall["Accuracy"]
+oosError
+```
+
+# Discusion
+## The results indicate that the random forest classifier is highly effective at distinguishing between the five exercise classses using accelerometer data. The high accuracy on the held-out validation set suggests that the model generalizes well and is not severely overfitting.
+
+## A simpler model such as a single classification tree is easier to interpretate but tends to achieve noticeably lower accuracy on this datadset. In contrast, random forests average meny trees built on bootstrap samples and random subsets of predictors. This reduces variance and improves prediction performance. Given the project's goal of maximinizing prediction accuracy rather than interpretability, random forests are a good choice.Instead of aggresive feature engineering, we mainly removed variables with too much missing data and obvious non-predictors. Random forests can handle remaining correlations and do not need heavy scaling or transformation of the numeric features. More complex ,ethods, like principal component analysis or model ensembling, migth provide sligth improvements, but they are not needed to reach very high.
+
+## Predictions for the 20 Test cases
+```{r}
+predTest <- predict(fitRF, newdata = testClean)
+predTest
+```
+```{r}
+pml_write_files <- function(x) {
+  n <- length(x)
+  for (i in 1:n) {
+    filename <- paste0("problem_id_", i, ".txt")
+    write.table(x[i],
+                file = filename,
+                quote = FALSE,
+                row.names = FALSE,
+                col.names = FALSE)
+  }
+}
+
+
+pml_write_files(predTest)
+```
+
+
+# Conslusion 
+## In this project, we created a supervised learning model to predict the quality of barbell lifts using accelerometer data. We first cleaned the data and removed variables that were mostly missing or not informative. Next, we trained a random forest classifier with cross-validation and then tested it on a different validation set.
+## The model reached a very high accuracy of about 98 to 99 percent and had a low estimated out-of-sample error rate of around 1 to 2 percent. Due to this strong performance and the reliability of random forests, we chose this model as our final predictor. We used it to classify the 20 test cases given for the course project prediction quiz.
+## The full analysis can be reproduced using this R Markdown document, which includes data loading, preprocessing, model training, validation, and the generation of final predictions.
+
+
